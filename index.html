@@ -23,18 +23,20 @@ button:active{transform:scale(.98)}.nav{display:flex;align-items:center;justify-
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.toolbar button,.toolbar label{font-size:12px}.settings{display:none;margin-top:12px;padding:14px;border-radius:18px;background:rgba(8,10,14,.8);border:1px solid var(--line)}.settings.open{display:block}.settings label{display:block;margin:10px 0 5px;color:#ddd;font-size:12px}.settings input[type=range]{width:100%}.settings input[type=file]{max-width:100%;font-size:12px}
 footer{text-align:center;color:#ddd;font-size:11px;margin:18px 0 6px}
 @media(min-width:600px){.wrap{padding-top:20px}.calendar{padding:20px}.day{min-height:72px;padding:10px}}
+.settings{position:fixed;left:0;right:0;bottom:0;z-index:20;max-width:600px;max-height:80vh;overflow-y:auto;margin:auto;background:#12151b;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -12px 50px #000a}
 </style></head>
 <body><div class="app"><div class="photo" id="photo"></div><div class="shade" id="shade"></div><main class="wrap">
 <header><div class="brand">MOMENTS · PHOTO CALENDAR</div><div class="actions"><button id="todayBtn" aria-label="Go to today">Today</button><button id="settingsBtn" aria-label="Settings">⚙</button></div></header>
 <section class="nav"><button id="prev" aria-label="Previous month">‹</button><div style="text-align:center"><div class="monthtitle" id="monthTitle">January</div><div class="year" id="yearTitle">2027</div></div><button id="next" aria-label="Next month">›</button></section>
 <section class="calendar"><div class="week"><div>SUN</div><div>MON</div><div>TUE</div><div>WED</div><div>THU</div><div>FRI</div><div>SAT</div></div><div class="days" id="days"></div></section>
 <section class="under"><div class="row"><div><div class="muted" id="selectedLabel">SELECTED DAY</div><strong id="selectedDate">Today</strong></div><button id="addEvent">＋ Add event</button></div><div id="eventList" style="margin-top:8px"></div></section>
-<section class="settings" id="settings"><div class="row"><strong>Personalise this month</strong><button id="closeSettings">Done</button></div>
+<section class="settings" id="settings"><div class="row"><strong>Settings</strong><button id="closeSettings">Done</button></div>
 <label for="photoInput">Choose a photo for this month</label><input id="photoInput" type="file" accept="image/*">
 <label for="mode">Photo treatment</label><select id="mode"><option value="full">Full background</option><option value="subtle">Subtle behind dates</option></select>
 <label for="opacity">Photo visibility</label><input id="opacity" type="range" min="15" max="100" value="100">
 <p class="muted">Your selected photos and events stay on this device in this browser. Choose a separate image while viewing each month.</p>
-<div class="toolbar"><button id="resetPhoto">Reset stock photo</button><button id="exportEvents">Export events (.ics)</button><label class="filelabel">Import .ics<input id="importIcs" type="file" accept=".ics,text/calendar" hidden></label></div></section>
+<label><input type="checkbox" id="hGlobal"> Global holidays and observances</label><label><input type="checkbox" id="hJm"> Jamaica holidays</label>
+<div class="toolbar"><button id="resetPhoto">Reset stock photo</button><button id="exportEvents">Export events (.ics)</button><label class="filelabel">Import .ics<input id="importIcs" type="file" accept=".ics,text/calendar" multiple hidden></label></div></section>
 <footer>Personal photos stay on your device · Demo calendar</footer>
 </main></div>
 <script>
@@ -57,6 +59,53 @@ let selected=new Date();let monthPhotos=JSON.parse(localStorage.getItem("moments
 const key=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
 const dayKey=(d)=>`${key(d)}-${String(d.getDate()).padStart(2,"0")}`;
 const $=id=>document.getElementById(id);
+// ICS-START
+const pad=n=>String(n).padStart(2,"0"), iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const DAYS=["SU","MO","TU","WE","TH","FR","SA"], noon=(y,m,d)=>new Date(y,m,d,12);
+const unesc=s=>s.replace(/\\([nN,;\\])/g,(_,c)=>/n/i.test(c)?" ":c);
+function icsDate(p){const m=p&&p.value.match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?/);if(!m)return null;
+ const [,y,mo,d,h,mi,,z]=m; if(h===undefined)return{date:noon(+y,mo-1,+d),time:null};
+ const x=z?new Date(Date.UTC(+y,mo-1,+d,+h,+mi)):new Date(+y,mo-1,+d,+h,+mi);
+ return{date:noon(x.getFullYear(),x.getMonth(),x.getDate()),time:`${pad(x.getHours())}:${pad(x.getMinutes())}`}}
+function matches(d,s,r){const n=+r.INTERVAL||1,diff=Math.round((d-s)/864e5),wk=x=>Math.floor((Math.round(x/864e5)-((x.getDay()+6)%7))/7);
+ const by=r.BYDAY?.split(","), md=r.BYMONTHDAY?.split(",").map(Number), mon=r.BYMONTH?.split(",").map(Number);
+ const len=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+ const dayOK=()=>by.some(t=>{const o=parseInt(t)||0;return DAYS[d.getDay()]===t.slice(-2)&&(!o||(o>0?Math.ceil(d.getDate()/7)===o:-Math.ceil((len-d.getDate()+1)/7)===o))});
+ const dateOK=()=>md?md.some(v=>d.getDate()===(v>0?v:len+v+1)):by?dayOK():d.getDate()===s.getDate();
+ if(mon&&!mon.includes(d.getMonth()+1))return false;
+ if(r.FREQ==="DAILY")return diff%n===0&&(!by||dayOK());
+ if(r.FREQ==="WEEKLY")return (wk(d)-wk(s))%n===0&&(by?dayOK():d.getDay()===s.getDay());
+ if(r.FREQ==="MONTHLY")return ((d.getFullYear()-s.getFullYear())*12+d.getMonth()-s.getMonth())%n===0&&dateOK();
+ return (d.getFullYear()-s.getFullYear())%n===0&&(mon||d.getMonth()===s.getMonth())&&dateOK()}
+function parseIcs(text){const lines=text.replace(/\r\n?/g,"\n").replace(/\n[ \t]/g,"").split("\n"),raw=[];let ev=null,depth=0;
+ for(const l of lines){if(l==="BEGIN:VEVENT"){ev={ex:[]};depth=0;continue}if(!ev)continue;
+  if(l==="END:VEVENT"){raw.push(ev);ev=null;continue}if(l.startsWith("BEGIN:")){depth++;continue}if(l.startsWith("END:")){depth--;continue}if(depth)continue;
+  const m=l.match(/^([A-Z-]+)((?:;(?:"[^"]*"|[^:;"])*)*):(.*)$/);if(!m)continue;
+  if(m[1]==="EXDATE")m[3].split(",").forEach(v=>ev.ex.push(icsDate({value:v})));else ev[m[1]]={value:m[3]}}
+ const moved=new Set(raw.filter(e=>e["RECURRENCE-ID"]).map(e=>{const r=icsDate(e["RECURRENCE-ID"]);return e.UID?.value+"|"+(r&&iso(r.date))}));
+ const out=[];let skipped=0,partial=0;
+ for(const e of raw){const st=icsDate(e.DTSTART);if(!st){skipped++;continue}if(e.STATUS?.value==="CANCELLED")continue;
+  const en=icsDate(e.DTEND);let span=en?Math.round((en.date-st.date)/864e5):0;if(en&&(!en.time||en.time==="00:00"))span--;span=Math.min(Math.max(span,0),366);
+  const uid=e.UID?.value||(e.SUMMARY?.value+e.DTSTART.value),title=unesc(e.SUMMARY?.value||"Untitled event");
+  let starts=[st.date];
+  if(e.RRULE){const r=Object.fromEntries(e.RRULE.value.split(";").map(p=>p.split("=")));
+   if(!/^(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(r.FREQ)||r.BYSETPOS||r.BYYEARDAY||r.BYWEEKNO)partial++;
+   else{const until=r.UNTIL?icsDate({value:r.UNTIL}).date:noon(new Date().getFullYear()+3,11,31),ex=new Set(e.ex.filter(Boolean).map(x=>iso(x.date)));
+    starts=[];let c=0;for(let d=new Date(st.date);d<=until&&c<(+r.COUNT||5000);d.setDate(d.getDate()+1))if(+d===+st.date||matches(d,st.date,r)){c++;const k=iso(d);if(!ex.has(k)&&!moved.has(e.UID?.value+"|"+k))starts.push(new Date(d))}}}
+  for(const s of starts)for(let i=0;i<=span;i++){const d=new Date(s);d.setDate(d.getDate()+i);
+   out.push({day:iso(d),title,start:i?null:st.time,time:!i&&st.time?st.time:"All day",id:uid+"|"+iso(d)})}}
+ return{out,skipped,partial}}
+// ICS-END
+// Holidays: computed, so they work offline for any year
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((8*b+13)/25)+15)%30,l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),t=h+l-7*m+114;return noon(y,Math.floor(t/31)-1,t%31+1)}
+const hcache={};
+function holidays(y){if(hcache[y])return hcache[y];const h={},add=(d,t,j)=>(h[iso(d)]??=[]).push({t,j}),on=(m,d,t,j)=>add(noon(y,m-1,d),t,j),nth=(m,w,n)=>noon(y,m-1,1+(w-noon(y,m-1,1).getDay()+7)%7+(n-1)*7),e=o=>{const d=easter(y);d.setDate(d.getDate()+o);return d};
+ on(1,1,"New Year's Day");on(2,14,"Valentine's Day");on(3,8,"International Women's Day");on(3,17,"St. Patrick's Day");on(4,22,"Earth Day");on(6,5,"World Environment Day");on(10,31,"Halloween");on(12,10,"Human Rights Day");on(12,24,"Christmas Eve");on(12,25,"Christmas Day");on(12,31,"New Year's Eve");
+ add(e(-2),"Good Friday");add(e(0),"Easter Sunday");add(nth(5,0,2),"Mother's Day");add(nth(6,0,3),"Father's Day");
+ add(e(-46),"Ash Wednesday",1);add(e(1),"Easter Monday",1);on(5,23,"Labour Day",1);on(8,1,"Emancipation Day",1);on(8,6,"Independence Day",1);add(nth(10,1,3),"National Heroes Day",1);on(12,26,"Boxing Day",1);
+ return hcache[y]=h}
+let show=JSON.parse(localStorage.getItem("momentsHolidays")||'{"global":true,"jm":true}');
+const holidaysOn=k=>(holidays(+k.slice(0,4))[k]||[]).filter(x=>x.j?show.jm:show.global);
 function photoFor(d){return monthPhotos[key(d)]||stock[d.getMonth()]}
 function render(){
  const k=key(cursor), mode=modes[k]||"full", opacity=(opacities[k]??(mode==="subtle"?55:100))/100;
@@ -66,23 +115,24 @@ function render(){
  $("mode").value=mode;$("opacity").value=opacities[k]??(mode==="subtle"?55:100);
  const first=new Date(cursor.getFullYear(),cursor.getMonth(),1).getDay(), count=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();let out="";
  for(let i=0;i<first;i++)out+='<div class="day empty"></div>';
- for(let n=1;n<=count;n++){let d=new Date(cursor.getFullYear(),cursor.getMonth(),n), dk=dayKey(d), has=!!(events[dk]||[]).length;
+ for(let n=1;n<=count;n++){let d=new Date(cursor.getFullYear(),cursor.getMonth(),n), dk=dayKey(d), has=!!(events[dk]||[]).length||holidaysOn(dk).length>0;
  out+=`<div class="day ${dk===dayKey(new Date())?"today":""} ${dk===dayKey(selected)?"selected":""}" data-day="${dk}">${n}${has?'<span class="dot"></span>':""}</div>`}
  $("days").innerHTML=out;
  document.querySelectorAll("[data-day]").forEach(el=>el.onclick=()=>{selected=new Date(el.dataset.day+"T12:00:00");renderSelected();document.querySelectorAll(".day").forEach(x=>x.classList.toggle("selected",x.dataset.day===el.dataset.day))});
  renderSelected();
 }
-function renderSelected(){let dk=dayKey(selected);$("selectedLabel").textContent=selected.toLocaleDateString(undefined,{weekday:"long"}).toUpperCase();$("selectedDate").textContent=selected.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"});let list=events[dk]||[];$("eventList").innerHTML=list.length?list.map((e,i)=>`<div class="event"><strong>${escapeHtml(e.title)}</strong><small>${escapeHtml(e.time||"All day")}</small> <button data-del="${i}" style="float:right;padding:4px 8px">×</button></div>`).join(""):'<div class="muted" style="padding:12px 0">Nothing planned. Add a little moment to remember.</div>';document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{events[dk].splice(+b.dataset.del,1);save();render()})}
+function renderSelected(){let dk=dayKey(selected);$("selectedLabel").textContent=selected.toLocaleDateString(undefined,{weekday:"long"}).toUpperCase();$("selectedDate").textContent=selected.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"});let list=events[dk]||[];const hol=holidaysOn(dk).map(x=>`<div class="event"><strong>${x.t}</strong><small>${x.j?"Jamaica holiday":"Holiday / observance"}</small></div>`).join("");$("eventList").innerHTML=hol+(list.length?list.map((e,i)=>`<div class="event"><strong>${escapeHtml(e.title)}</strong><small>${escapeHtml(e.time||"All day")}</small> <button data-del="${i}" style="float:right;padding:4px 8px">×</button></div>`).join(""):'<div class="muted" style="padding:12px 0">Nothing planned. Add a little moment to remember.</div>');document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{events[dk].splice(+b.dataset.del,1);save();render()})}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function save(){localStorage.setItem("momentsPhotos",JSON.stringify(monthPhotos));localStorage.setItem("momentsEvents",JSON.stringify(events));localStorage.setItem("momentsModes",JSON.stringify(modes));localStorage.setItem("momentsOpacity",JSON.stringify(opacities))}
 $("prev").onclick=()=>{cursor.setMonth(cursor.getMonth()-1);selected=new Date(cursor);render()};$("next").onclick=()=>{cursor.setMonth(cursor.getMonth()+1);selected=new Date(cursor);render()};$("todayBtn").onclick=()=>{cursor=new Date(new Date().getFullYear(),new Date().getMonth(),1);selected=new Date();render()};
-$("settingsBtn").onclick=()=>$("settings").classList.toggle("open");$("closeSettings").onclick=()=>$("settings").classList.remove("open");
+$("settingsBtn").onclick=()=>$("settings").classList.toggle("open");document.addEventListener("keydown",e=>{if(e.key==="Escape")$("settings").classList.remove("open")});$("closeSettings").onclick=()=>$("settings").classList.remove("open");
 $("mode").onchange=e=>{modes[key(cursor)]=e.target.value;save();render()};$("opacity").oninput=e=>{opacities[key(cursor)]=+e.target.value;save();render()};
 $("photoInput").onchange=e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{monthPhotos[key(cursor)]=r.result;save();render()};r.readAsDataURL(f)};
 $("resetPhoto").onclick=()=>{delete monthPhotos[key(cursor)];save();render()};
 $("addEvent").onclick=()=>{let title=prompt("What is happening?");if(!title)return;let time=prompt("Time (e.g. 3:30 PM), or leave blank for all day:","");let dk=dayKey(selected);(events[dk]??=[]).push({title,time:time||"All day"});save();render()};
-$("exportEvents").onclick=()=>{let lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Moments Calendar//EN"];for(let [d,arr] of Object.entries(events))for(let e of arr){let date=d.replaceAll("-","");lines.push("BEGIN:VEVENT","UID:"+crypto.randomUUID(),"DTSTART;VALUE=DATE:"+date,"SUMMARY:"+e.title.replace(/[,;]/g," "),"END:VEVENT")}lines.push("END:VCALENDAR");let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([lines.join("\r\n")],{type:"text/calendar"}));a.download="moments-events.ics";a.click();URL.revokeObjectURL(a.href)};
-$("importIcs").onchange=async e=>{let f=e.target.files[0];if(!f)return;let t=await f.text(),blocks=t.split("BEGIN:VEVENT").slice(1);for(let b of blocks){let date=b.match(/DTSTART(?:;[^:]*)?:(\d{4})(\d{2})(\d{2})/),sum=b.match(/SUMMARY:(.*)/);if(date&&sum){let d=`${date[1]}-${date[2]}-${date[3]}`;(events[d]??=[]).push({title:sum[1].trim(),time:"Imported event"})}}save();render();alert("Calendar events imported where supported.")};
+$("exportEvents").onclick=()=>{const esc=t=>t.replace(/[\\;,]/g,"\\$&").replace(/\n/g,"\\n"),stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,"");let lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Moments Calendar//EN"];for(let [d,arr] of Object.entries(events))for(let e of arr){const date=d.replaceAll("-","");lines.push("BEGIN:VEVENT","UID:"+(e.id||crypto.randomUUID()),"DTSTAMP:"+stamp,e.start?`DTSTART:${date}T${e.start.replace(":","")}00`:"DTSTART;VALUE=DATE:"+date,"SUMMARY:"+esc(e.title+(!e.start&&e.time&&!["All day","Imported event"].includes(e.time)?` (${e.time})`:"")),"END:VEVENT")}lines.push("END:VCALENDAR");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([lines.join("\r\n")],{type:"text/calendar"}));a.download="moments-events.ics";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$("importIcs").onchange=async e=>{let added=0,dupes=0,skipped=0,partial=0;try{for(const f of e.target.files){const r=parseIcs(await f.text());skipped+=r.skipped;partial+=r.partial;for(const {day,...ev} of r.out){const list=events[day]??=[];if(list.some(x=>x.id===ev.id||(x.title===ev.title&&x.time===ev.time)))dupes++;else{list.push(ev);added++}}}save();render();alert(`Added ${added} entries. ${dupes} duplicates and ${skipped} unreadable events skipped.`+(partial?` ${partial} complex repeats added once only.`:""))}catch(err){alert("Import failed: "+(err.name==="QuotaExceededError"?"browser storage is full. Try removing a custom photo.":"that file couldn't be read."))}e.target.value=""};
+for(const [id,k] of [["hGlobal","global"],["hJm","jm"]]){$(id).checked=show[k];$(id).onchange=e=>{show[k]=e.target.checked;localStorage.setItem("momentsHolidays",JSON.stringify(show));render()}}
 if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
 render();
 </script></body></html>
