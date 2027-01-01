@@ -1,0 +1,10 @@
+{
+  "name": "Moments Photo Calendar",
+  "short_name": "Moments",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#111318",
+  "description": "A personal calendar with a photograph for every month.",
+  "icons": []
+}

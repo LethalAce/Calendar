@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111318"><link rel="manifest" href="manifest.webmanifest">
+<title>Moments — Photo Calendar</title>
+<style>
+:root{--ink:#fff;--muted:#d1d5db;--glass:rgba(12,15,20,.62);--line:rgba(255,255,255,.18);--accent:#d7c6a2}
+*{box-sizing:border-box}body{margin:0;background:#111318;color:var(--ink);font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+.app{min-height:100vh;position:relative;isolation:isolate;overflow:hidden}.photo{position:fixed;inset:0;z-index:-2;background-position:center;background-size:cover;transition:background-image .25s}
+.shade{position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(0,0,0,.35),rgba(0,0,0,.6))}
+.wrap{max-width:760px;margin:auto;padding:env(safe-area-inset-top) 18px calc(24px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:center;padding:20px 0 14px}.brand{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:#eee}.actions{display:flex;gap:8px}
+button,.filelabel,select{border:1px solid var(--line);background:rgba(20,23,29,.62);color:white;border-radius:14px;padding:10px 13px;font:inherit;cursor:pointer;backdrop-filter:blur(14px)}
+button:active{transform:scale(.98)}.nav{display:flex;align-items:center;justify-content:space-between;margin:14px 0 18px}.nav button{font-size:22px;width:46px;height:46px;padding:0}.monthtitle{font-size:clamp(32px,8vw,48px);font-weight:650;letter-spacing:-.04em;text-shadow:0 2px 18px #0008}.year{color:#e5e7eb;letter-spacing:.16em;font-size:12px}
+.calendar{background:var(--glass);border:1px solid var(--line);border-radius:24px;padding:14px;backdrop-filter:blur(15px);box-shadow:0 18px 60px #0005}
+.week,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.week div{text-align:center;color:#e5e7eb;font-size:11px;padding:8px 0;letter-spacing:.08em}
+.day{min-height:clamp(42px,11vw,66px);border-radius:13px;padding:7px 5px;position:relative;background:rgba(255,255,255,.055);font-size:13px;color:white}
+.day.empty{background:transparent}.day.today{outline:1px solid var(--accent);background:rgba(215,198,162,.18)}.day.selected{background:rgba(215,198,162,.32);color:white}
+.dot{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.under{margin-top:14px;background:var(--glass);border:1px solid var(--line);border-radius:20px;padding:15px;backdrop-filter:blur(15px)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.muted{color:#d1d5db;font-size:12px}.event{padding:10px 0;border-top:1px solid var(--line)}.event:first-of-type{border-top:0}.event strong{display:block;font-size:14px}.event small{color:#ddd}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.toolbar button,.toolbar label{font-size:12px}.settings{display:none;margin-top:12px;padding:14px;border-radius:18px;background:rgba(8,10,14,.8);border:1px solid var(--line)}.settings.open{display:block}.settings label{display:block;margin:10px 0 5px;color:#ddd;font-size:12px}.settings input[type=range]{width:100%}.settings input[type=file]{max-width:100%;font-size:12px}
+footer{text-align:center;color:#ddd;font-size:11px;margin:18px 0 6px}
+@media(min-width:600px){.wrap{padding-top:20px}.calendar{padding:20px}.day{min-height:72px;padding:10px}}
+</style></head>
+<body><div class="app"><div class="photo" id="photo"></div><div class="shade" id="shade"></div><main class="wrap">
+<header><div class="brand">MOMENTS · PHOTO CALENDAR</div><div class="actions"><button id="todayBtn" aria-label="Go to today">Today</button><button id="settingsBtn" aria-label="Settings">⚙</button></div></header>
+<section class="nav"><button id="prev" aria-label="Previous month">‹</button><div style="text-align:center"><div class="monthtitle" id="monthTitle">January</div><div class="year" id="yearTitle">2027</div></div><button id="next" aria-label="Next month">›</button></section>
+<section class="calendar"><div class="week"><div>SUN</div><div>MON</div><div>TUE</div><div>WED</div><div>THU</div><div>FRI</div><div>SAT</div></div><div class="days" id="days"></div></section>
+<section class="under"><div class="row"><div><div class="muted" id="selectedLabel">SELECTED DAY</div><strong id="selectedDate">Today</strong></div><button id="addEvent">＋ Add event</button></div><div id="eventList" style="margin-top:8px"></div></section>
+<section class="settings" id="settings"><div class="row"><strong>Personalise this month</strong><button id="closeSettings">Done</button></div>
+<label for="photoInput">Choose a photo for this month</label><input id="photoInput" type="file" accept="image/*">
+<label for="mode">Photo treatment</label><select id="mode"><option value="full">Full background</option><option value="subtle">Subtle behind dates</option></select>
+<label for="opacity">Photo visibility</label><input id="opacity" type="range" min="15" max="100" value="100">
+<p class="muted">Your selected photos and events stay on this device in this browser. Choose a separate image while viewing each month.</p>
+<div class="toolbar"><button id="resetPhoto">Reset stock photo</button><button id="exportEvents">Export events (.ics)</button><label class="filelabel">Import .ics<input id="importIcs" type="file" accept=".ics,text/calendar" hidden></label></div></section>
+<footer>Personal photos stay on your device · Demo calendar</footer>
+</main></div>
+<script>
+const stock=[
+"https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1472396961693-142e6e269027?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1518837695005-2083093ee35b?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1600&q=85",
+"https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1600&q=85"];
+const names=["January","February","March","April","May","June","July","August","September","October","November","December"];
+let cursor=new Date();cursor=new Date(cursor.getFullYear(),cursor.getMonth(),1);
+let selected=new Date();let monthPhotos=JSON.parse(localStorage.getItem("momentsPhotos")||"{}"), events=JSON.parse(localStorage.getItem("momentsEvents")||"{}"), modes=JSON.parse(localStorage.getItem("momentsModes")||"{}"), opacities=JSON.parse(localStorage.getItem("momentsOpacity")||"{}");
+const key=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+const dayKey=(d)=>`${key(d)}-${String(d.getDate()).padStart(2,"0")}`;
+const $=id=>document.getElementById(id);
+function photoFor(d){return monthPhotos[key(d)]||stock[d.getMonth()]}
+function render(){
+ const k=key(cursor), mode=modes[k]||"full", opacity=(opacities[k]??(mode==="subtle"?55:100))/100;
+ $("monthTitle").textContent=names[cursor.getMonth()];$("yearTitle").textContent=cursor.getFullYear();
+ $("photo").style.backgroundImage=`url("${photoFor(cursor)}")`;$("photo").style.opacity=mode==="subtle"?String(Math.max(.18,opacity*.58)):String(opacity);
+ $("shade").style.background=mode==="subtle"?"rgba(0,0,0,.35)":"linear-gradient(180deg,rgba(0,0,0,.26),rgba(0,0,0,.55))";
+ $("mode").value=mode;$("opacity").value=opacities[k]??(mode==="subtle"?55:100);
+ const first=new Date(cursor.getFullYear(),cursor.getMonth(),1).getDay(), count=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();let out="";
+ for(let i=0;i<first;i++)out+='<div class="day empty"></div>';
+ for(let n=1;n<=count;n++){let d=new Date(cursor.getFullYear(),cursor.getMonth(),n), dk=dayKey(d), has=!!(events[dk]||[]).length;
+ out+=`<div class="day ${dk===dayKey(new Date())?"today":""} ${dk===dayKey(selected)?"selected":""}" data-day="${dk}">${n}${has?'<span class="dot"></span>':""}</div>`}
+ $("days").innerHTML=out;
+ document.querySelectorAll("[data-day]").forEach(el=>el.onclick=()=>{selected=new Date(el.dataset.day+"T12:00:00");renderSelected();document.querySelectorAll(".day").forEach(x=>x.classList.toggle("selected",x.dataset.day===el.dataset.day))});
+ renderSelected();
+}
+function renderSelected(){let dk=dayKey(selected);$("selectedLabel").textContent=selected.toLocaleDateString(undefined,{weekday:"long"}).toUpperCase();$("selectedDate").textContent=selected.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"});let list=events[dk]||[];$("eventList").innerHTML=list.length?list.map((e,i)=>`<div class="event"><strong>${escapeHtml(e.title)}</strong><small>${escapeHtml(e.time||"All day")}</small> <button data-del="${i}" style="float:right;padding:4px 8px">×</button></div>`).join(""):'<div class="muted" style="padding:12px 0">Nothing planned. Add a little moment to remember.</div>';document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{events[dk].splice(+b.dataset.del,1);save();render()})}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function save(){localStorage.setItem("momentsPhotos",JSON.stringify(monthPhotos));localStorage.setItem("momentsEvents",JSON.stringify(events));localStorage.setItem("momentsModes",JSON.stringify(modes));localStorage.setItem("momentsOpacity",JSON.stringify(opacities))}
+$("prev").onclick=()=>{cursor.setMonth(cursor.getMonth()-1);selected=new Date(cursor);render()};$("next").onclick=()=>{cursor.setMonth(cursor.getMonth()+1);selected=new Date(cursor);render()};$("todayBtn").onclick=()=>{cursor=new Date(new Date().getFullYear(),new Date().getMonth(),1);selected=new Date();render()};
+$("settingsBtn").onclick=()=>$("settings").classList.toggle("open");$("closeSettings").onclick=()=>$("settings").classList.remove("open");
+$("mode").onchange=e=>{modes[key(cursor)]=e.target.value;save();render()};$("opacity").oninput=e=>{opacities[key(cursor)]=+e.target.value;save();render()};
+$("photoInput").onchange=e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{monthPhotos[key(cursor)]=r.result;save();render()};r.readAsDataURL(f)};
+$("resetPhoto").onclick=()=>{delete monthPhotos[key(cursor)];save();render()};
+$("addEvent").onclick=()=>{let title=prompt("What is happening?");if(!title)return;let time=prompt("Time (e.g. 3:30 PM), or leave blank for all day:","");let dk=dayKey(selected);(events[dk]??=[]).push({title,time:time||"All day"});save();render()};
+$("exportEvents").onclick=()=>{let lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Moments Calendar//EN"];for(let [d,arr] of Object.entries(events))for(let e of arr){let date=d.replaceAll("-","");lines.push("BEGIN:VEVENT","UID:"+crypto.randomUUID(),"DTSTART;VALUE=DATE:"+date,"SUMMARY:"+e.title.replace(/[,;]/g," "),"END:VEVENT")}lines.push("END:VCALENDAR");let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([lines.join("\r\n")],{type:"text/calendar"}));a.download="moments-events.ics";a.click();URL.revokeObjectURL(a.href)};
+$("importIcs").onchange=async e=>{let f=e.target.files[0];if(!f)return;let t=await f.text(),blocks=t.split("BEGIN:VEVENT").slice(1);for(let b of blocks){let date=b.match(/DTSTART(?:;[^:]*)?:(\d{4})(\d{2})(\d{2})/),sum=b.match(/SUMMARY:(.*)/);if(date&&sum){let d=`${date[1]}-${date[2]}-${date[3]}`;(events[d]??=[]).push({title:sum[1].trim(),time:"Imported event"})}}save();render();alert("Calendar events imported where supported.")};
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
+render();
+</script></body></html>
